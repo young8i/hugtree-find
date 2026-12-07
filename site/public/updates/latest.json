@@ -1,0 +1,17 @@
+{
+  "version": "1.7.2",
+  "build": 17,
+  "url": "https://find.oiloil.org/downloads/Oil-Find-1.7.2.zip",
+  "size": 2733154,
+  "sha256": "e6ce2fcfff62a2911eda566eed9a5726df323d5050a9a63a5ef0cbd52a4cf748",
+  "minimumSystemVersion": "14.0",
+  "published": "2026-10-25",
+  "notes": {
+    "zh": [
+      "为自动更新迁移做准备：此桥接版本之后会通过新的更新通道提供经过 Apple 公证的版本。"
+    ],
+    "en": [
+      "Prepares automatic updates for signing migration: this bridge release moves the update channel to notarized releases."
+    ]
+  }
+}
