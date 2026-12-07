@@ -28,6 +28,42 @@ final class LauncherTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 4), .completed, line: line)
     }
 
+    func testLauncherUsesOnlyFourCategoriesForMouseAndKeyboard() throws {
+        _ = NSApplication.shared
+        let root = try fixture(), defaults = try preferences(), pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let launcher = Launcher(directory: root.appendingPathComponent("state"), pasteboard: pasteboard, defaults: defaults, home: root)
+        let controller = SearchViewController(snapshot: true, preferences: defaults, launcher: launcher)
+        let navigation = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? LauncherNavigation }.first)
+        let categories = try XCTUnwrap(navigation.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        XCTAssertEqual(categories.segmentCount, 4)
+        XCTAssertEqual((0..<4).map { categories.label(forSegment: $0) },
+                       ["finder", "applications", "clipboard", "favorites"].map { L10n.text("launcher." + $0) })
+        XCTAssertEqual(categories.selectedSegment, 0)
+
+        controller.searchField.text = "report kind:doc"
+        controller.startSearch()
+        XCTAssertFalse(controller.filters.isHidden)
+        XCTAssertEqual(controller.filters.subviews.count, 1)
+        controller.filters.select(1)
+        XCTAssertNil(controller.filters.options.kind)
+        XCTAssertFalse(controller.handleKey(event("5", code: 23, flags: .command)))
+
+        XCTAssertTrue(controller.handleKey(event("\t", code: 48)))
+        XCTAssertEqual(launcher.category, .applications)
+        XCTAssertTrue(controller.handleKey(event("\t", code: 48, flags: .shift)))
+        XCTAssertEqual(launcher.category, .finder)
+        XCTAssertEqual(controller.searchField.text, "report kind:doc")
+        XCTAssertTrue(controller.handleKey(event("4", code: 21, flags: .command)))
+        XCTAssertEqual(launcher.category, .favorites)
+        XCTAssertTrue(controller.handleKey(event("\t", code: 48, flags: .control)))
+        XCTAssertEqual(launcher.category, .finder)
+
+        categories.selectedSegment = LauncherCategory.clipboard.rawValue
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(categories.action), to: categories.target, from: categories))
+        XCTAssertEqual(launcher.category, .clipboard)
+    }
+
     func testFinderHomeAndFolderNavigationPreserveIndexedSyntax() throws {
         _ = NSApplication.shared
         let root = try fixture()

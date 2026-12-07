@@ -3,6 +3,7 @@ import OilFindCore
 
 final class FilterBar: FlippedView, NSMenuDelegate {
     static let names = ["all", "folder", "app", "document", "image", "video", "audio", "code", "archive"]
+    private let showsCategories: Bool
     private var buttons: [ChromeButton] = []
     private var buttonWidths: [CGFloat] = []
     private let capsule = TintPlate(radius: 13) { view in
@@ -28,8 +29,15 @@ final class FilterBar: FlippedView, NSMenuDelegate {
     var isEnabled = true {
         didSet { alphaValue = isEnabled ? 1 : 0.4; (buttons + [sortButton]).forEach { $0.isEnabled = isEnabled } }
     }
-    override init(frame: NSRect) {
+    init(frame: NSRect, showsCategories: Bool) {
+        self.showsCategories = showsCategories
         super.init(frame: frame)
+        if showsCategories { addCategoryButtons() }
+        sortButton.trailingSymbol = Theme.symbol("arrow.up.arrow.down", size: 10, weight: .medium)
+        sortButton.onPress = { [weak self] in self?.showSortMenu() }
+        addSubview(sortButton); refresh()
+    }
+    private func addCategoryButtons() {
         addSubview(capsule)
         for (i, name) in Self.names.enumerated() {
             let button = ChromeButton(L10n.text("filter." + name), style: .filter, size: 12.5, weight: .medium)
@@ -39,9 +47,6 @@ final class FilterBar: FlippedView, NSMenuDelegate {
         let additional = ChromeButton("", style: .filter, size: 12.5, weight: .medium)
         additional.isHidden = true; additional.onPress = { [weak self] in self?.select(Self.names.count) }
         buttons.append(additional); buttonWidths.append(0); addSubview(additional)
-        sortButton.trailingSymbol = Theme.symbol("arrow.up.arrow.down", size: 10, weight: .medium)
-        sortButton.onPress = { [weak self] in self?.showSortMenu() }
-        addSubview(sortButton); refresh()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     static func sortName(_ key: SortKey) -> String {
@@ -64,9 +69,11 @@ final class FilterBar: FlippedView, NSMenuDelegate {
     }
     override func layout() {
         super.layout()
+        let sortWidth = Theme.textWidth(sortButton.title, font: sortButton.font!) + 16
+        sortButton.frame = NSRect(x: bounds.width - 18 - sortWidth, y: (bounds.height - 26) / 2, width: sortWidth, height: 26)
+        guard showsCategories else { return }
         var x: CGFloat = 18
         let visibleCount = Self.names.count + (additionalTitle == nil ? 0 : 1)
-        let sortWidth = Theme.textWidth(sortButton.title, font: sortButton.font!) + 16
         let available = max(0, bounds.width - 36 - sortWidth - 12 - CGFloat(visibleCount - 1) * 2)
         let natural = buttonWidths.prefix(visibleCount).reduce(0, +)
         let reduction = max(0, (natural - available) / CGFloat(visibleCount))
@@ -74,8 +81,6 @@ final class FilterBar: FlippedView, NSMenuDelegate {
             let width = max(20, buttonWidths[i] - reduction)
             button.frame = NSRect(x: x, y: 7, width: width, height: 26); x += width + 2
         }
-        let width = Theme.textWidth(sortButton.title, font: sortButton.font!) + 16
-        sortButton.frame = NSRect(x: bounds.width - 18 - width, y: 7, width: width, height: 26)
         laidOut = true; moveCapsule(animated: false)
     }
     private func moveCapsule(animated: Bool) {
@@ -84,7 +89,7 @@ final class FilterBar: FlippedView, NSMenuDelegate {
         Theme.Motion.frame(capsule, to: target, using: animated && !Theme.Motion.reduced ? Theme.Motion.chip : nil)
     }
     func select(_ index: Int, notify: Bool = true) {
-        guard !isHidden, isEnabled, index >= 0, index < Self.names.count + (additionalTitle == nil ? 0 : 1) else { return }
+        guard showsCategories, !isHidden, isEnabled, index >= 0, index < Self.names.count + (additionalTitle == nil ? 0 : 1) else { return }
         additionalSelected = index == Self.names.count
         options.kind = index == 0 || additionalSelected ? nil : UInt8(index)
         if notify { onChange?() }

@@ -15,7 +15,7 @@ private final class SearchGeneration {
 
 final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDelegate {
     let searchField = SearchField(frame: .zero)
-    let filters = FilterBar(frame: .zero)
+    let filters: FilterBar
     let results = ResultsView(frame: .zero)
     let footer = FooterBar(frame: .zero)
     let quickLook = QuickLook()
@@ -73,7 +73,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     }
     private func refreshAdditionalFilter() {
         guard isViewLoaded else { return }
-        filters.additionalTitle = additionalSearchProvider?.isEnabled == true ? additionalSearchProvider?.title : nil
+        if launcher == nil {
+            filters.additionalTitle = additionalSearchProvider?.isEnabled == true ? additionalSearchProvider?.title : nil
+        }
         switch launcher?.category {
         case .applications?: searchField.placeholder = L10n.text("launcher.searchApplications")
         case .clipboard?: searchField.placeholder = L10n.text("launcher.searchClipboard")
@@ -159,6 +161,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     var onSettings: (() -> Void)?
     init(snapshot: Bool, preferences: UserDefaults = .standard, launcher: Launcher? = nil) {
         self.launcher = launcher
+        filters = FilterBar(frame: .zero, showsCategories: launcher == nil)
         self.snapshot = snapshot
         self.preferences = preferences
         self.recentQueries = RecentQueries(defaults: preferences)
@@ -260,11 +263,16 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         let w = view.bounds.width, h = view.bounds.height, px = Theme.pixel(view)
         searchField.frame = NSRect(x: 0, y: 0, width: w, height: 64)
         topLine.frame = NSRect(x: 0, y: 64, width: w, height: px)
-        let navigationHeight: CGFloat = launcher == nil ? 0 : 36
-        let filterTop = 64 + px + navigationHeight
-        if launcher != nil { navigation.frame = NSRect(x: 0, y: 64 + px, width: w, height: navigationHeight) }
-        filters.frame = NSRect(x: 0, y: filterTop, width: w, height: 40)
-        let top = filterTop + (filters.isHidden ? 0 : 40)
+        let controlsY = 64 + px
+        let top: CGFloat
+        if launcher != nil {
+            navigation.frame = NSRect(x: 0, y: controlsY, width: w, height: 36)
+            filters.frame = NSRect(x: w - 130, y: controlsY, width: 130, height: 36)
+            top = navigation.frame.maxY
+        } else {
+            filters.frame = NSRect(x: 0, y: controlsY, width: w, height: 40)
+            top = filters.frame.maxY
+        }
         let region = NSRect(x: 0, y: top, width: w, height: max(0, h - top - 34 - px))
         [results, empty, indexing, syntax].forEach { $0.frame = region }
         if launcher != nil { clipboardPreview.frame = region }
@@ -659,7 +667,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         case 116: results.page(-1, extendingSelection: shift, repeatKey: event.isARepeat); return true
         case 121: results.page(1, extendingSelection: shift, repeatKey: event.isARepeat); return true
         case 36, 76: if command { revealSelected() } else { openSelected() }; return true
-        case 48: filters.cycle(shift ? -1 : 1); return true
+        case 48 where launcher == nil: filters.cycle(shift ? -1 : 1); return true
         case 53: if quickLook.isVisible { quickLook.close() } else { hidePanel?() }; return true
         case 51 where command: trashSelected(); return true
         default: break
@@ -681,7 +689,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             return false
         case "w": hidePanel?(); return true
         case ",": onSettings?(); return true
-        case "1"..."9": filters.select((Int(key) ?? 1) - 1); return true
+        case "1"..."9" where launcher == nil: filters.select((Int(key) ?? 1) - 1); return true
         default: return false
         }
     }
@@ -966,8 +974,7 @@ extension SearchViewController {
     private var usesLauncherRows: Bool {
         guard let launcher else { return false }
         if launcher.category != .finder || launcher.folder != nil { return true }
-        return !filters.additionalSelected && filters.options.kind == nil
-            && searchField.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return searchField.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var selectedLauncherItem: LauncherItem? {
@@ -988,7 +995,7 @@ extension SearchViewController {
 
     private func configureLauncher() {
         guard let launcher else { return }
-        view.addSubview(navigation)
+        view.addSubview(navigation, positioned: .below, relativeTo: filters)
         view.addSubview(clipboardPreview)
         navigation.onSelect = { [weak self] in self?.selectLauncherCategory($0) }
         navigation.onBack = { [weak self] in self?.leaveLauncherFolder(home: false) }
@@ -1014,7 +1021,7 @@ extension SearchViewController {
     private func updateLauncherChrome() {
         guard let launcher else { return }
         navigation.update(category: launcher.category, folder: launcher.folder)
-        filters.isHidden = launcher.category != .finder || launcher.folder != nil
+        filters.isHidden = usesLauncherRows
         footer.clipboardActions = launcher.category == .clipboard
         searchField.hasRecentQueries = launcher.category == .finder && launcher.folder == nil && !recentQueries.entries.isEmpty
         refreshAdditionalFilter()
@@ -1088,11 +1095,12 @@ extension SearchViewController {
 
     private func handleLauncherNavigation(_ event: NSEvent, modifiers: NSEvent.ModifierFlags, key: String) -> Bool {
         guard let launcher else { return false }
-        if modifiers == .control, let index = Int(key), let category = LauncherCategory(rawValue: index - 1) {
+        if modifiers == .control || modifiers == .command,
+           let index = Int(key), let category = LauncherCategory(rawValue: index - 1) {
             selectLauncherCategory(category)
             return true
         }
-        if event.keyCode == 48 && (modifiers == .control || modifiers == [.control, .shift] || (filters.isHidden && (modifiers.isEmpty || modifiers == .shift))) {
+        if event.keyCode == 48, modifiers.subtracting([.control, .shift]).isEmpty {
             let categories = LauncherCategory.allCases
             let delta = modifiers.contains(.shift) ? -1 : 1
             selectLauncherCategory(categories[(launcher.category.rawValue + delta + categories.count) % categories.count])
